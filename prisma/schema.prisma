@@ -1,0 +1,129 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Rol {
+  cliente
+  prestador
+}
+
+enum TrabajoEstado {
+  pendiente
+  aceptado
+  pagado
+  finalizado
+  disputa
+  cerrado
+}
+
+enum DisputaEstado {
+  abierta
+  en_revision
+  resuelta_cliente
+  resuelta_prestador
+}
+
+model Perfil {
+  id             String             @id @db.Uuid
+  nombreCompleto String             @map("nombre_completo")
+  telefono       String?            @db.Text
+  rol            Rol
+  createdAt      DateTime           @default(now()) @map("created_at")
+
+  prestador PerfilPrestador?
+  trabajosComoCliente  SolicitudTrabajo[] @relation("SolicitudesCliente")
+  trabajosComoPrestador SolicitudTrabajo[] @relation("SolicitudesPrestador")
+  evidenciasSubidas    Evidencia[]
+  disputasAsignadas    Disputa[]          @relation("DisputasAdmin")
+
+  @@map("perfiles")
+}
+
+model PerfilPrestador {
+  userId          String    @id @map("user_id") @db.Uuid
+  rubroId         Int?      @map("rubro_id")
+  urlCertificacion String   @map("url_certificacion")
+  estaVerificado  Boolean   @default(false) @map("esta_verificado")
+  disponible      Boolean   @default(true)
+  zonaNombre      String?   @map("zona_nombre")
+  coordenadas     Unsupported("geography")?
+  ratingPromedio  Decimal   @default(0) @db.Decimal(3, 2) @map("rating_promedio")
+
+  rubro  Rubro?   @relation(fields: [rubroId], references: [id])
+  perfil Perfil   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("perfiles_prestadores")
+}
+
+model Rubro {
+  id     Int     @id @default(autoincrement())
+  nombre String
+  icono  String?
+
+  prestadores       PerfilPrestador[]
+  solicitudesTrabajo SolicitudTrabajo[]
+
+  @@map("rubros")
+}
+
+model SolicitudTrabajo {
+  id           String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  clienteId    String        @map("cliente_id") @db.Uuid
+  prestadorId  String?       @map("prestador_id") @db.Uuid
+  rubroId      Int           @map("rubro_id")
+  descripcion  String
+  ubicacionTexto String?     @map("ubicacion_texto")
+  monto        Decimal       @db.Decimal(10, 2)
+  estado       TrabajoEstado @default(pendiente)
+  createdAt    DateTime      @default(now()) @map("created_at")
+  updatedAt    DateTime      @updatedAt @map("updated_at")
+
+  cliente    Perfil   @relation("SolicitudesCliente", fields: [clienteId], references: [id], onDelete: Cascade)
+  prestador  Perfil?  @relation("SolicitudesPrestador", fields: [prestadorId], references: [id])
+  rubro      Rubro    @relation(fields: [rubroId], references: [id])
+  evidencias Evidencia[]
+  disputas   Disputa[]
+
+  @@map("solicitudes_trabajo")
+  @@index([clienteId])
+  @@index([prestadorId])
+  @@index([rubroId])
+}
+
+model Evidencia {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  trabajoId   String   @map("trabajo_id") @db.Uuid
+  urlArchivo  String   @map("url_archivo")
+  subidoPorId String   @map("subido_por") @db.Uuid
+  esReclamo   Boolean  @default(false) @map("es_reclamo")
+  comentario  String?
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  trabajo   SolicitudTrabajo @relation(fields: [trabajoId], references: [id], onDelete: Cascade)
+  subidoPor Perfil           @relation(fields: [subidoPorId], references: [id], onDelete: Cascade)
+
+  @@map("evidencias")
+  @@index([trabajoId])
+  @@index([subidoPorId])
+}
+
+model Disputa {
+  id            String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  trabajoId     String        @map("trabajo_id") @db.Uuid
+  razon         String
+  estadoDisputa DisputaEstado @default(abierta) @map("estado_disputa")
+  adminId       String?       @map("admin_id") @db.Uuid
+  createdAt     DateTime      @default(now()) @map("created_at")
+
+  trabajo SolicitudTrabajo @relation(fields: [trabajoId], references: [id], onDelete: Cascade)
+  admin   Perfil?          @relation("DisputasAdmin", fields: [adminId], references: [id])
+
+  @@map("disputas")
+  @@index([trabajoId])
+  @@index([adminId])
+}
